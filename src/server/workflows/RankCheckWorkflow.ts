@@ -12,7 +12,10 @@ import {
 } from "@/server/billing/subscription";
 import { RankTrackingRepository } from "@/server/features/rank-tracking/repositories/RankTrackingRepository";
 import { failRunIfActive } from "@/server/features/rank-tracking/services/rankCheckRunGuards";
-import { runQueuedCheck } from "@/server/workflows/rankCheckPaths";
+import {
+  runQueuedCheck,
+  SINGLE_ATTEMPT_STEP_CONFIG,
+} from "@/server/workflows/rankCheckPaths";
 import {
   READ_WINDOW_MS,
   retryRankChecks,
@@ -402,14 +405,18 @@ export class RankCheckWorkflow extends WorkflowEntrypoint<
         };
         // Shown only if no keyword gets a result: a run that got some reports
         // the rest as not checked.
-        if (await runQueuedCheck(step, checkContext)) {
-          batchError = RANK_CHECK_DELAYED_ERROR;
-        }
+        const firstRead = await runQueuedCheck(
+          step,
+          checkContext,
+          prepareResult.readsEndAt,
+        );
+        if (firstRead.timedOut) batchError = RANK_CHECK_DELAYED_ERROR;
         await retryRankChecks(
           step,
           checkContext,
           configId,
           prepareResult.readsEndAt,
+          firstRead.stragglers,
         );
       } catch (error) {
         // Batch failure — snapshots for completed batches are already
@@ -419,8 +426,12 @@ export class RankCheckWorkflow extends WorkflowEntrypoint<
       }
 
       try {
-        await pgStep(step, "resolve-goto-urls", FREE_STEP_CONFIG, () =>
-          resolveRunGotoUrls(runId),
+        // Metered, so it runs once like the other paid steps.
+        await pgStep(
+          step,
+          "resolve-goto-urls",
+          SINGLE_ATTEMPT_STEP_CONFIG,
+          () => resolveRunGotoUrls(client, runId),
         );
       } catch (error) {
         // The positions are saved and the goto links still work, so this

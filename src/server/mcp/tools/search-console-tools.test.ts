@@ -4,7 +4,7 @@ import * as searchConsoleTools from "./search-console-tools";
 import { makeToolContext, textContent } from "./tool-test-support";
 
 const mocks = vi.hoisted(() => ({
-  getProjectForOrganization: vi.fn(),
+  getAccessibleProject: vi.fn(),
   hasGoogleOAuthConfig: vi.fn(),
   GscService: {
     getPerformance: vi.fn(),
@@ -18,7 +18,7 @@ vi.mock("@/server/features/google/oauth-config", () => ({
 }));
 vi.mock("@/server/features/projects/services/ProjectService", () => ({
   ProjectService: {
-    getProjectForOrganization: mocks.getProjectForOrganization,
+    getAccessibleProject: mocks.getAccessibleProject,
   },
 }));
 vi.mock("@/server/features/gsc/services/GscService", () => ({
@@ -36,7 +36,7 @@ const gscRow = (position: number, impressions = 100) => ({
 
 describe("search console MCP tools", () => {
   beforeEach(() => {
-    mocks.getProjectForOrganization.mockResolvedValue({
+    mocks.getAccessibleProject.mockResolvedValue({
       id: "project_1",
       locationCode: 2840,
       languageCode: "en",
@@ -222,6 +222,26 @@ describe("search console MCP tools", () => {
 
     const result = await getSearchConsolePerformanceTool.handler(
       { projectId: "project_1", dimensions: ["query", "searchAppearance"] },
+      toolContext,
+    );
+
+    expect(result.structuredContent).toMatchObject({
+      reason: "invalid_request",
+    });
+    expect(mocks.GscService.getPerformance).not.toHaveBeenCalled();
+  });
+
+  it("rejects brandedClassification combined with a query filter", async () => {
+    const { getSearchConsolePerformanceTool } = searchConsoleTools;
+
+    const result = await getSearchConsolePerformanceTool.handler(
+      {
+        projectId: "project_1",
+        dimensions: ["brandedClassification"],
+        filters: [
+          { dimension: "query", operator: "contains", expression: "seo" },
+        ],
+      },
       toolContext,
     );
 
