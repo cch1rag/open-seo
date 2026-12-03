@@ -4,6 +4,30 @@ New entries go at the top; past entries are not edited. One entry per sync,
 fix, deploy or cleanup. Link PRs and commits; keep secrets and `.env` values
 out.
 
+## 2026-12-04
+
+- **Upstream sync to v0.1.33 (`95642186`)** from `2df84ff9`. PR #9, merge
+  `0ef9a70c`. Conflicts:
+  - `openrouter.ts`: upstream removed the MiniMax region fallback (#1387) and
+    deleted its `openrouter.test.ts`; dropped `wrapLanguageModel` and the
+    three MiniMax tests from the fork's test file, kept the fork block.
+  - `websiteResearch.ts`, `aiPromptSuggestions.ts`: upstream raised reasoning
+    to `"high"` (#1386); kept `requireServerChatAgent("high")`. The reasoning
+    effort type is now `max | high | low` across the fork functions.
+  - `aiPromptResearch.ts`: kept `AppError`, not `requireOpenRouterCostUsd`.
+  - `SamChatAgent.ts`: union of imports; upstream's new project-memory
+    description with the fork's `renderProjectContext`; restored
+    `type UIMessage` for upstream's `importTranscript`.
+  - SAM UI moved to Optic: took upstream's UI, re-added the provider-aware
+    setup gate copy and Approve/Reject (now `o-btn` buttons).
+  - `compose.yaml`: added `TREG_API_TOKEN`, dropped the duplicate
+    `OPENROUTER_API_KEY` again.
+- **Deployed** the Cloudflare self-host at `0ef9a70c`
+  (`pnpm deploy:selfhost --yes`); version `ce660417`. The deploy reports
+  Workers Free, so it runs with the plan's default limits (upstream #1347:
+  site audits and AI visibility need Workers Paid). Local Docker image not
+  rebuilt.
+
 ## 2026-11-16
 
 - **Upstream sync to `2df84ff9`** (v0.1.25 → v0.1.27 + 20 commits, 107
