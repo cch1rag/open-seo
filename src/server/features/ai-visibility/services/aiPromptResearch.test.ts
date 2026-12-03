@@ -13,6 +13,7 @@ const {
   getCached,
   getTracker,
   listResearchKeywords,
+  replaceResearchKeywords,
 } = vi.hoisted(() => ({
   assertPaidPlan: vi.fn(),
   mentionsSearch: vi.fn(),
@@ -23,6 +24,7 @@ const {
   getCached: vi.fn(),
   getTracker: vi.fn(),
   listResearchKeywords: vi.fn(),
+  replaceResearchKeywords: vi.fn(),
 }));
 
 vi.mock("ai", () => ({
@@ -64,7 +66,7 @@ vi.mock("@/server/features/ai-search/services/access", () => ({
   assertPaidAiSearchPlan: assertPaidPlan,
 }));
 vi.mock("../repositories/AiVisibilityRepository", () => ({
-  AiVisibilityRepository: { listResearchKeywords },
+  AiVisibilityRepository: { listResearchKeywords, replaceResearchKeywords },
 }));
 vi.mock("@/server/features/projects/repositories/ProjectRepository", () => ({
   ProjectRepository: { getProjectForOrganization: async () => null },
@@ -74,7 +76,11 @@ vi.mock(
   () => ({ ProjectContextRepository: { listSections: async () => [] } }),
 );
 
-import { listAiResearchKeywords, researchAiPrompts } from "./aiPromptResearch";
+import {
+  listAiResearchKeywords,
+  researchAiPrompts,
+  updateAiResearchKeywords,
+} from "./aiPromptResearch";
 import { customer } from "./aiVisibilityTestFixtures";
 
 const input = { projectId: "project", keyword: "seo tool" } as const;
@@ -201,6 +207,32 @@ describe("listAiResearchKeywords", () => {
 
     const result = await listAiResearchKeywords({ projectId: "project" });
 
-    expect(result.keywords).toEqual(["rank tracker", "seo tool", "backlinks"]);
+    expect(result).toEqual({
+      keywords: ["rank tracker", "seo tool", "backlinks"],
+      trackedTopics: ["backlinks", "seo tool"],
+    });
+  });
+});
+
+describe("updateAiResearchKeywords", () => {
+  it("swaps saved keywords whatever their case, keeping the rest in order", async () => {
+    getTracker.mockResolvedValue({ topics: [] });
+    listResearchKeywords.mockResolvedValue([
+      "Fitness studio",
+      "Rank tracker",
+      "pilates",
+    ]);
+
+    await updateAiResearchKeywords({
+      projectId: "project",
+      remove: ["fitness  STUDIO"],
+      add: ["Reformer pilates", "Pilates"],
+    });
+
+    expect(replaceResearchKeywords).toHaveBeenCalledWith("project", [
+      "Reformer pilates",
+      "Pilates",
+      "Rank tracker",
+    ]);
   });
 });

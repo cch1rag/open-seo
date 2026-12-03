@@ -7,7 +7,8 @@ import { makeToolContext, textContent } from "./tool-test-support";
 
 const mocks = vi.hoisted(() => ({
   createDataforseoClient: vi.fn(),
-  getProjectForOrganization: vi.fn(),
+  getAccessibleProject: vi.fn(),
+  fetchSerpLocationsForCountry: vi.fn(),
 }));
 
 vi.mock("cloudflare:workers", () => ({
@@ -26,9 +27,13 @@ vi.mock("@/server/lib/dataforseo", async () => {
   };
 });
 
+vi.mock("@/server/lib/dataforseo/serp-locations", () => ({
+  fetchSerpLocationsForCountry: mocks.fetchSerpLocationsForCountry,
+}));
+
 vi.mock("@/server/features/projects/services/ProjectService", () => ({
   ProjectService: {
-    getProjectForOrganization: mocks.getProjectForOrganization,
+    getAccessibleProject: mocks.getAccessibleProject,
   },
 }));
 
@@ -42,7 +47,10 @@ const usProjectRow = {
 
 describe("DataForSEO research MCP tools", () => {
   beforeEach(() => {
-    mocks.getProjectForOrganization.mockResolvedValue(usProjectRow);
+    mocks.getAccessibleProject.mockResolvedValue(usProjectRow);
+    mocks.fetchSerpLocationsForCountry.mockResolvedValue([
+      { locationName: "San Jose,California,United States" },
+    ]);
   });
 
   it("searches local businesses, rounding fractional radii and trimming rows", async () => {
@@ -334,6 +342,86 @@ describe("DataForSEO research MCP tools", () => {
     expect(out).toContain("seo automation");
   });
 
+  it("scopes volume and CPC to a city while KD and intent stay national", async () => {
+    const keywordOverview = vi.fn().mockResolvedValue([
+      {
+        keyword: "headliner repair",
+        keyword_info: { search_volume: 5400, cpc: 3.1 },
+        keyword_properties: { keyword_difficulty: 22 },
+        search_intent_info: { main_intent: "commercial" },
+      },
+    ]);
+    const adsSearchVolume = vi
+      .fn()
+      .mockResolvedValue([
+        { keyword: "headliner repair", search_volume: 90, cpc: 14.2 },
+      ]);
+    mocks.createDataforseoClient.mockReturnValue({
+      labs: { keywordOverview },
+      keywords: { adsSearchVolume },
+    });
+
+    const result = await researchTools.getKeywordMetricsTool.handler(
+      {
+        projectId: "project_1",
+        // Google Ads omits the second keyword for this city.
+        keywords: ["headliner repair", "headliner repair nearby"],
+        locationName: "San Jose,California,United States",
+        includeClickstreamData: true,
+      },
+      toolContext,
+    );
+
+    expect(adsSearchVolume).toHaveBeenCalledWith(
+      expect.objectContaining({
+        locationName: "San Jose,California,United States",
+      }),
+    );
+    // Labs supplies only KD and intent here, so clickstream would be paid
+    // for and discarded.
+    expect(keywordOverview).toHaveBeenCalledWith(
+      expect.objectContaining({ includeClickstreamData: false }),
+    );
+    const rows = z
+      .object({ keywords: z.array(z.record(z.string(), z.unknown())) })
+      .passthrough()
+      .parse(result.structuredContent).keywords;
+    expect(rows[0]).toMatchObject({
+      keyword: "headliner repair",
+      search_volume: 90,
+      cpc: 14.2,
+      keyword_difficulty: 22,
+      main_intent: "commercial",
+    });
+    const text = textContent(result);
+    expect(text).toContain(
+      "Volume, trend, CPC, and competition are for San Jose,California,United States; KD and intent are national.",
+    );
+    expect(text).toContain("1 requested keyword returned no search volume");
+  });
+
+  it("rejects an unknown area before any paid call", async () => {
+    const keywordOverview = vi.fn();
+    const adsSearchVolume = vi.fn();
+    mocks.createDataforseoClient.mockReturnValue({
+      labs: { keywordOverview },
+      keywords: { adsSearchVolume },
+    });
+
+    await expect(
+      researchTools.getKeywordMetricsTool.handler(
+        {
+          projectId: "project_1",
+          keywords: ["headliner repair"],
+          locationName: "San Jose, CA",
+        },
+        toolContext,
+      ),
+    ).rejects.toMatchObject({ code: "UNKNOWN_LOCATION" });
+    expect(keywordOverview).not.toHaveBeenCalled();
+    expect(adsSearchVolume).not.toHaveBeenCalled();
+  });
+
   it("serves a Google-Ads-only location (Iceland) from adsSearchVolume without KD/intent", async () => {
     const keywordOverview = vi.fn();
     const adsSearchVolume = vi.fn().mockResolvedValue([
@@ -394,7 +482,7 @@ describe("get_ranked_keywords scope handling", () => {
     >();
 
   beforeEach(() => {
-    mocks.getProjectForOrganization.mockResolvedValue(usProjectRow);
+    mocks.getAccessibleProject.mockResolvedValue(usProjectRow);
     rankedKeywords.mockResolvedValue({ items: [], totalCount: 0 });
     mocks.createDataforseoClient.mockReturnValue({
       domain: { rankedKeywords },
