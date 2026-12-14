@@ -20,7 +20,7 @@ import { getPendingToolApprovalId } from "./toolApproval";
 import { servedModelOf } from "@/shared/servedModel";
 
 // Turn a tool part type ("tool-get_serp_results") into a readable label
-// ("Get serp results"). SAM exposes the full MCP tool surface, too many tools
+// ("Get serp results"). Sam exposes the full MCP tool surface, too many tools
 // to curate a per-tool label map by hand.
 function humanizeToolLabel(partType: string): string {
   const name = partType.replace(/^tool-/, "").replace(/_/g, " ");

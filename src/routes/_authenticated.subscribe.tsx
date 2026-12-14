@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { CaretLeftIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { StatusScreen } from "@/client/components/StatusScreen";
+import { Wordmark } from "@/client/components/Wordmark";
 import {
   billingAccountQueryOptions,
   prefetchBillingAccount,
@@ -16,10 +17,7 @@ import { AnnualPlanDialog } from "@/client/features/billing/AnnualPlanDialog";
 import { PlanChangeAction } from "@/client/features/billing/PlanChange";
 import { UpgradePlanDialog } from "@/client/features/billing/UpgradePlanDialog";
 import { PlanPageAccountMenu } from "@/client/features/billing/PlanPageAccountMenu";
-import {
-  PlanGuarantee,
-  PlanOfferCard,
-} from "@/client/features/billing/PlanOfferCard";
+import { PlanOfferCard } from "@/client/features/billing/PlanOfferCard";
 import {
   TIERS,
   isTier,
@@ -88,6 +86,17 @@ export const Route = createFileRoute("/_authenticated/subscribe")({
 
 function checkoutPlanId(tier: Tier, yearly: boolean) {
   return yearly ? TIERS[tier].annual.planId : TIERS[tier].offer.planId;
+}
+
+/**
+ * The first name to greet with. Email sign-ups store the address's local part
+ * as the name, which reads as a username in a greeting, so greet by name only
+ * when one was given.
+ */
+function greetingName(user?: { name?: string | null; email?: string | null }) {
+  const name = user?.name?.trim() ?? "";
+  if (!name || name === user?.email?.split("@")[0]) return "";
+  return name.split(" ")[0];
 }
 
 function SubscribePage() {
@@ -268,7 +277,7 @@ function SubscribePage() {
     });
   }
 
-  const firstName = session?.user?.name?.split(" ")[0] || "";
+  const firstName = greetingName(session?.user);
 
   return (
     // The top padding clears the pinned Back to app and account buttons.
@@ -289,11 +298,7 @@ function SubscribePage() {
 
       <div className="flex flex-col items-center gap-6">
         <div className="o-plan-head">
-          <img
-            src="/transparent-logo.png"
-            alt="OpenSEO"
-            className="o-auth-logo"
-          />
+          <Wordmark className="o-auth-logo" />
           <h1>
             {isChangingPlan
               ? "Change your plan"
@@ -388,26 +393,24 @@ function SubscribePage() {
         </div>
       ) : null}
 
-      <div className="space-y-2">
-        <PlanGuarantee />
-        <p className="o-plan-foot flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
-          <a
-            href="https://openseo.so/pricing"
-            target="_blank"
-            rel="noreferrer"
-            onClick={() =>
-              captureClientEvent("billing:pricing_estimator_click")
-            }
-          >
-            How far do usage credits go? <span aria-hidden="true">&#8599;</span>
-          </a>
-          <span aria-hidden="true">&middot;</span>
-          <span>
-            Questions? Email{" "}
-            <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
-          </span>
-        </p>
-      </div>
+      <p className="o-plan-foot flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+        <a
+          href="https://openseo.so/pricing"
+          target="_blank"
+          rel="noreferrer"
+          onClick={() => captureClientEvent("billing:pricing_estimator_click")}
+        >
+          How far do usage credits go? <span aria-hidden="true">&#8599;</span>
+        </a>
+        <span aria-hidden="true">&middot;</span>
+        <span>30-day money-back guarantee</span>
+        <span aria-hidden="true">&middot;</span>
+        <span>Cancel anytime</span>
+        <span aria-hidden="true">&middot;</span>
+        <span>
+          Questions? <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
+        </span>
+      </p>
 
       {annualPlan ? (
         <AnnualPlanDialog

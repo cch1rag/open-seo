@@ -10,7 +10,7 @@ describe("toSamToolError", () => {
     expect(toSamToolError(error)).toEqual({
       error: {
         code: "invalid_request",
-        message: "SAM could not validate that tool request.",
+        message: "Sam could not validate that tool request.",
       },
     });
   });

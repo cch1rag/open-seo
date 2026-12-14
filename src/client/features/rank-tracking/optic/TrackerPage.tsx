@@ -9,6 +9,7 @@ import {
 } from "@/client/components/optic";
 import { useHostedPlanGate } from "@/client/features/billing/HostedPlanGate";
 import { getStandardErrorMessage } from "@/client/lib/error-messages";
+import { useMoney } from "@/client/lib/useMoney";
 import {
   estimateRankCheckCost,
   getLatestRankResults,
@@ -68,6 +69,7 @@ export function TrackerPage({
   search,
   onSearchChange,
   onEdit,
+  onAddLocation,
 }: {
   config: RankTrackingConfig;
   /** Every tracker in the project, for the switcher in the head. */
@@ -75,9 +77,11 @@ export function TrackerPage({
   projectId: string;
   search: RankTrackingDetailSearch;
   onSearchChange: (update: Partial<RankTrackingDetailSearch>) => void;
-  onEdit: () => void;
+  onEdit: (keywordCount: number) => void;
+  onAddLocation: (keywordCount: number) => void;
 }) {
   const planStatus = useHostedPlanGate();
+  const money = useMoney();
   const [addOpen, setAddOpen] = useState(false);
   const [historyRow, setHistoryRow] = useState<RankTrackingRow | null>(null);
   const [removeOpen, setRemoveOpen] = useState(false);
@@ -161,6 +165,7 @@ export function TrackerPage({
     exportRankTracking({
       format,
       rows,
+      money,
       showDesktop: device === "desktop",
       showMobile: device === "mobile",
       domain: config.domain,
@@ -191,7 +196,9 @@ export function TrackerPage({
             config={config}
             configs={configs}
             projectId={projectId}
-            onEdit={onEdit}
+            search={search}
+            onEdit={() => onEdit(trackedKeywordCount)}
+            onAddLocation={() => onAddLocation(trackedKeywordCount)}
             // An empty tracker's table offers the same action as its primary.
             onAdd={
               status === "ready" && allRows.length === 0
