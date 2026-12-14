@@ -22,7 +22,7 @@ export function buildSoulPrompt(
   return withPgClient(async () => {
     const project = (await loadContext())?.project;
     if (!project) {
-      return "You are SAM, the SEO agent inside OpenSEO. This chat session no longer exists; tell the user to start a new chat.";
+      return "You are Sam, the SEO agent inside OpenSEO. This chat session no longer exists; tell the user to start a new chat.";
     }
     const context = await ProjectContextService.getProjectContext(project.id);
     return buildSamSystemPrompt(
@@ -33,7 +33,7 @@ export function buildSoulPrompt(
         locationCode: project.locationCode,
         languageCode: project.languageCode,
       },
-      // Nothing recorded about the business yet: SAM runs its intake flow.
+      // Nothing recorded about the business yet: Sam runs its intake flow.
       { intakeMode: context.missingSections.includes("business_overview") },
     );
   });

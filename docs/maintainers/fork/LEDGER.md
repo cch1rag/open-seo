@@ -4,6 +4,33 @@ New entries go at the top; past entries are not edited. One entry per sync,
 fix, deploy or cleanup. Link PRs and commits; keep secrets and `.env` values
 out.
 
+## 2026-12-15
+
+- **Upstream sync to v0.1.35 (`e00d5d6a`)** from `95642186` (v0.1.33).
+  Branch `merge-upstream-v0.1.35`, merge `33a73dcf`. Conflicts:
+  - Upstream renamed SAM to Sam in user-facing text. Took it in
+    `selfhost-preflight.ts`, `samAccess.ts`, `openrouter.ts` (kept
+    `buildSamChatModel` non-exported) and `samChatTools.test.ts`, and carried
+    it into the fork's own strings (`samToolPolicy`, `samToolErrors`,
+    `samChatTools`, `SamChatAgent`, `SamSetupGate`, `samContextBlocks.ts`).
+  - `SamChatAgent.ts`: upstream's `buildSoulPrompt`/`renderProjectContext`
+    conflict against the fork's move to `samContextBlocks.ts`; kept the
+    fork's side (upstream only renamed text in them). Kept 24 / 4000 budgets
+    and the four-argument `buildSamMcpTools` call.
+  - `.agents/PAPERCUTS.md`: kept both entries.
+  - No new direct OpenRouter callers. New upstream env values
+    (`STRIPE_PROJECTS_API_KEY`, `LOOPS_WEEKLY_REPORT_EVENT_NAME`,
+    `LOOPS_WEBHOOK_SECRET`) are optional and hosted-only.
+  - `ci:check` and `test:ci` (2,302 tests) green.
+- **Deployed** the Cloudflare self-host at `33a73dcf` from the merge branch,
+  before the PR merged: D1 migrations 0076–0080 applied, new
+  `weekly-report-workflow-selfhost` created, both Workers updated. Still
+  Workers Free. `.env.selfhost` is now a 1Password-mounted pipe, which
+  Alchemy's `--env-file` rejects ("Path is not a file"), so
+  `pnpm deploy:selfhost` fails at the deploy step; deployed by copying it to
+  a temporary `0600` file, running `pnpm alchemy deploy ... --env-file` on
+  the copy, then deleting it. Local Docker image not rebuilt.
+
 ## 2026-12-04
 
 - **Upstream sync to v0.1.33 (`95642186`)** from `2df84ff9`. PR #9, merge

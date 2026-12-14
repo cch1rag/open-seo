@@ -5,7 +5,7 @@ export function toSamToolError(error: unknown) {
     return {
       error: {
         code: "invalid_request",
-        message: "SAM could not validate that tool request.",
+        message: "Sam could not validate that tool request.",
       },
     };
   }

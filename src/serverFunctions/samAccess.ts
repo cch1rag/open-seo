@@ -20,8 +20,9 @@ const projectScopedSchema = z.object({ projectId: z.string().min(1) });
 
 type SamAccessStatus = ChatAgentSetupStatus;
 
-// Gates SAM on a configured AI provider, the same way backlinks/AI-search gate
-// on their DataForSEO subscriptions. Hosted deployments always use OpenRouter.
+// Gates the in-app AI agent (Sam) on a configured AI provider, the same way
+// backlinks/AI-search gate on their DataForSEO subscriptions. Hosted
+// deployments always use OpenRouter.
 export const getSamAccessSetupStatus = createServerFn({ method: "GET" })
   .middleware(requireProjectContext)
   .validator(projectScopedSchema)

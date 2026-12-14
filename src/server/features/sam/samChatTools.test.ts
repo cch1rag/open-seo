@@ -17,7 +17,7 @@ vi.mock("cloudflare:workers", () => ({
 }));
 
 describe("buildSamMcpTools", () => {
-  it("requires an approval before SAM saves keywords", async () => {
+  it("requires an approval before Sam saves keywords", async () => {
     const tools = buildSamMcpTools(
       {
         userId: "user-1",
@@ -38,7 +38,7 @@ describe("buildSamMcpTools", () => {
   });
 });
 
-// The server-side wait in SAM's get_audit_status: a completed audit must
+// The server-side wait in Sam's get_audit_status: a completed audit must
 // return without waiting, and a running one must return as soon as the status
 // line changes — a regression in either turns every status check into the
 // full 50-second budget.

@@ -1,5 +1,6 @@
 import { sort } from "remeda";
 import { LOCATIONS } from "@/client/features/keywords/locations";
+import { fromUsd, type Money } from "@/client/lib/money";
 import { devicesLabel } from "@/shared/rank-tracking";
 import type {
   RankTrackingConfig,
@@ -24,7 +25,9 @@ export type Filters = {
 type DomainFilterableConfig = Pick<
   RankTrackingConfig,
   "domain" | "devices" | "locationCode"
->;
+> & {
+  locationName?: string | null;
+};
 
 export type DomainListFilters = {
   query: string;
@@ -73,7 +76,13 @@ export function applyDomainListFilters<T extends DomainFilterableConfig>(
     filters.locationCode === "all" ? null : Number(filters.locationCode);
 
   return configs.filter((config) => {
-    if (query && !config.domain.toLowerCase().includes(query)) return false;
+    if (
+      query &&
+      !config.domain.toLowerCase().includes(query) &&
+      !(config.locationName?.toLowerCase().includes(query) ?? false)
+    ) {
+      return false;
+    }
 
     if (filters.device !== "all" && config.devices !== filters.device) {
       return false;
@@ -118,9 +127,11 @@ export function getDomainListFilterOptions(configs: DomainFilterableConfig[]): {
   return { devices, locations };
 }
 
+/** `money` is the currency the CPC bounds are in. */
 export function applyFilters(
   rows: RankTrackingRow[],
   filters: Filters,
+  money: Money,
 ): RankTrackingRow[] {
   const includeTerms = filters.include
     ? filters.include
@@ -181,7 +192,13 @@ export function applyFilters(
     )
       return false;
 
-    if (!matchesMetricRangeFilter(row.cpc, filters.minCpc, filters.maxCpc))
+    if (
+      !matchesMetricRangeFilter(
+        row.cpc == null ? null : fromUsd(row.cpc, money),
+        filters.minCpc,
+        filters.maxCpc,
+      )
+    )
       return false;
 
     return true;

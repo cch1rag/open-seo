@@ -52,13 +52,13 @@ export function SamSetupGate({
     >
       {!isOpenRouter ? (
         <p>
-          SAM, OpenSEO&apos;s in-app AI agent, needs a valid AI provider
+          Sam, OpenSEO&apos;s in-app AI agent, needs a valid AI provider
           configuration. Set the value named below in your environment, restart
           or redeploy OpenSEO, then confirm here.
         </p>
       ) : isEveryAppClientAuthMode() ? (
         <p>
-          SAM, OpenSEO&apos;s in-app AI agent, uses OpenRouter through your
+          Sam, OpenSEO&apos;s in-app AI agent, uses OpenRouter through your
           Every App gateway. An admin creates a key on OpenRouter and sets it on
           the gateway with{" "}
           <code>pnpm everyapp secret set OPENROUTER_API_KEY</code>, then
@@ -66,7 +66,7 @@ export function SamSetupGate({
         </p>
       ) : (
         <p>
-          SAM, OpenSEO&apos;s in-app AI agent, needs an OpenRouter API key.
+          Sam, OpenSEO&apos;s in-app AI agent, needs an OpenRouter API key.
           Create a key on OpenRouter, set it as the{" "}
           <code>OPENROUTER_API_KEY</code> environment variable, restart OpenSEO,
           then confirm here.

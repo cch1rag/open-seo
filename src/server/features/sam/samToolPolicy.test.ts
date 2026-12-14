@@ -9,7 +9,7 @@ describe("SamToolPolicy", () => {
     expect(policy.allow("list_saved_keywords")).toBeNull();
     expect(policy.allow("list_saved_keywords")).toEqual({
       code: "tool_budget_exhausted",
-      reason: "SAM reached this turn's tool-call limit.",
+      reason: "Sam reached this turn's tool-call limit.",
     });
   });
 
@@ -19,7 +19,7 @@ describe("SamToolPolicy", () => {
     expect(policy.allow("research_keywords")).toBeNull();
     expect(policy.allow("get_serp_results")).toEqual({
       code: "paid_tool_budget_exhausted",
-      reason: "SAM reached this turn's paid research limit.",
+      reason: "Sam reached this turn's paid research limit.",
     });
     expect(policy.allow("list_saved_keywords")).toBeNull();
   });
