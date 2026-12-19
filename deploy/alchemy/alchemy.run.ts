@@ -218,7 +218,7 @@ const resolveSelfHostAccess = (
   Effect.gen(function* () {
     let teamDomain = yield* optionalVar("TEAM_DOMAIN");
     let policyAud: Alchemy.Input<string> = yield* optionalVar("POLICY_AUD");
-    if (!provision || (teamDomain && policyAud)) {
+    if (!provision || (stage !== "selfhost" && teamDomain && policyAud)) {
       return { teamDomain, policyAud, shortHostname: undefined };
     }
     const { accountId } = yield* yield* Cloudflare.CloudflareEnvironment;
@@ -232,9 +232,12 @@ const resolveSelfHostAccess = (
     );
 
     const shortHostname =
-      stage === "selfhost" && subdomain === "c1cc.workers.dev" && !policyAud
+      stage === "selfhost" && subdomain === "c1cc.workers.dev"
         ? `seo.${subdomain}`
         : undefined;
+
+    if (teamDomain && policyAud)
+      return { teamDomain, policyAud, shortHostname };
 
     if (!teamDomain) {
       const organization = yield* ZeroTrust.listOrganizationsForAccount({
@@ -288,10 +291,8 @@ const resolveSelfHostAccess = (
         applicationId: "SelfHostAccess",
         policyName: `open-seo ${stage} self-host users`,
         applicationName: `open-seo ${stage}`,
-        domain: `${workerName(stage)}.${subdomain}`,
-        extraDomains: [customDomain, shortHostname].filter(
-          (domain): domain is string => Boolean(domain),
-        ),
+        domain: shortHostname ?? `${workerName(stage)}.${subdomain}`,
+        extraDomains: customDomain ? [customDomain] : [],
         emails: allowedEmails,
         managedOAuth: true,
       });
@@ -619,6 +620,7 @@ export default Alchemy.Stack(
 
     const app = yield* Cloudflare.Worker("open-seo", {
       name: workerName(stage),
+      url: !access.shortHostname,
       // Prod serves the real domains; the zone is inferred from the hostname.
       domain: prod
         ? ["app.openseo.so", "www.app.openseo.so"]
@@ -659,7 +661,9 @@ export default Alchemy.Stack(
         ...dataEnv,
         AUTH_MODE: authMode,
         DATABASE_PROVIDER: databaseProvider || "d1",
-        BETTER_AUTH_URL: authUrl,
+        BETTER_AUTH_URL: access.shortHostname
+          ? `https://${access.shortHostname}`
+          : authUrl,
         BETTER_AUTH_SECRET: betterAuthSecret,
         ...(authMode === "password" && Redacted.value(operatorSecret)
           ? { OPENSEO_OPERATOR_SECRET: operatorSecret }
@@ -773,8 +777,9 @@ export default Alchemy.Stack(
         compatibility: { date: wrangler.compatibility_date },
         env: { OPEN_SEO: app },
       });
+      return { url: `https://${access.shortHostname}` };
     }
 
-    return { url: app.url.as<string>(), shortHostname: access.shortHostname };
+    return { url: app.url.as<string>() };
   }),
 );
