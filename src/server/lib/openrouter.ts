@@ -1,78 +1,85 @@
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { isHostedAuthMode } from "@/lib/auth-mode";
+import { dropKeepaliveChunks } from "@/server/lib/keepaliveFilter";
 import { ConfigurationError, createGatewayFetch } from "@every-app/sdk/server";
 import {
   createOpenRouter,
   type LanguageModelV3,
 } from "@openrouter/ai-sdk-provider";
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { isEveryAppAuthMode, isHostedAuthMode } from "@/lib/auth-mode";
-import { requireOpenRouterCostUsd } from "@/server/lib/chatAgent";
+import { z } from "zod";
 import { gatewayCallFor } from "@/server/lib/gateway-attribution";
-import { dropKeepaliveChunks } from "@/server/lib/keepaliveFilter";
-import { getEnvValueSync, getWorkersEnv } from "@/server/lib/runtime-env";
+import {
+  getEnvValueSync,
+  getOptionalEnvValue,
+  isEveryAppServerAuthMode,
+  getWorkersEnv,
+  isHostedServerAuthMode,
+} from "@/server/lib/runtime-env";
 
-/**
- * How a deployment reaches OpenRouter: with its own key, or behind an Every
- * App gateway (AUTH_MODE=everyapp) through the gateway's AI proxy, which
- * holds the key. The proxy's host is a placeholder the binding never
- * resolves.
- */
-type OpenRouterAccess =
-  | { apiKey: string; baseURL?: string }
-  | { gatewayFetch: typeof fetch };
-
-type ReasoningEffort = "max" | "high" | "low";
-
+// The gateway holds the key. Its binding handles this URL without resolving
+// the placeholder host.
 const GATEWAY_BASE_URL =
   "https://every-app-gateway.invalid/api/ai/openrouter/api/v1";
 
-function isBehindEveryAppGateway(env: object): boolean {
-  return isEveryAppAuthMode(getEnvValueSync(env, "AUTH_MODE"));
-}
-
-/** The gateway's AI proxy fetch (whose call it is: gateway-attribution.ts). */
-function gatewayOpenRouterFetch(env: object): typeof fetch {
-  return createGatewayFetch({
-    env,
-    for: gatewayCallFor(),
-  });
-}
-
-/**
- * This deployment's OpenRouter access, or null without one. Sync for
- * samAccess.
- */
-export function getOpenRouterAccess(env: object): OpenRouterAccess | null {
-  if (isBehindEveryAppGateway(env)) {
+export async function getOpenRouterProvider() {
+  if (await isEveryAppServerAuthMode()) {
     try {
-      return { gatewayFetch: gatewayOpenRouterFetch(env) };
+      return createOpenRouter({
+        apiKey: "gateway-managed",
+        baseURL: GATEWAY_BASE_URL,
+        fetch: createGatewayFetch({
+          env: (await getWorkersEnv()) ?? {},
+          for: gatewayCallFor(),
+        }),
+      });
     } catch (error) {
-      // No gateway binding (and no local key in dev). A call that says
-      // nobody's (AttributionError) is a bug, so it is thrown.
+      // A missing binding is a setup issue. Attribution errors must surface.
       if (error instanceof ConfigurationError) return null;
       throw error;
     }
   }
-  const apiKey = getEnvValueSync(env, "OPENROUTER_API_KEY");
-  // Any OpenAI-compatible endpoint that speaks OpenRouter's chat API; unset
-  // means OpenRouter itself.
-  const baseURL = getEnvValueSync(env, "OPENROUTER_BASE_URL");
-  return apiKey ? { apiKey, baseURL } : null;
+  const apiKey = await getOptionalEnvValue("OPENROUTER_API_KEY");
+  if (!apiKey) return null;
+  return createOpenRouter({
+    apiKey,
+    baseURL: await getOptionalEnvValue("OPENROUTER_BASE_URL"),
+  });
 }
 
-/** Sam's model, from its Durable Object env. Sync: Think's getModel() is. */
-function buildSamChatModel(
-  env: object,
-  reasoningEffort: ReasoningEffort,
-): LanguageModelV3 {
-  const access = getOpenRouterAccess(env);
-  if (!access) {
-    throw new Error("OPENROUTER_API_KEY is required for the Sam agent");
+export async function getResearchModel(
+  reasoningEffort: "high" | "low",
+): Promise<LanguageModelV3> {
+  const openrouter = await getOpenRouterProvider();
+  if (!openrouter) {
+    throw new Error(
+      "Missing required environment variable: OPENROUTER_API_KEY",
+    );
   }
-  return buildChatAgentModel(
-    access,
-    getEnvValueSync(env, "OPENROUTER_MODEL"),
-    reasoningEffort,
-  );
+  const model =
+    (await getOptionalEnvValue("OPENROUTER_MODEL")) ?? "openai/gpt-5.6-luna";
+  // Include usage so hosted billing can settle the actual cost of each response.
+  return openrouter(model, {
+    usage: { include: true },
+    extraBody: { reasoning: { effort: reasoningEffort } },
+  });
+}
+
+const openRouterUsageSchema = z.object({
+  openrouter: z.object({ usage: z.object({ cost: z.number() }) }),
+});
+
+/**
+ * The cost hosted billing settles, so hosted fails closed when it is missing.
+ * Off hosted nothing is billed, and a self-host's own OPENROUTER_BASE_URL
+ * provider may report no cost at all.
+ */
+export async function requireOpenRouterCostUsd(
+  providerMetadata: unknown,
+): Promise<number> {
+  const parsed = openRouterUsageSchema.safeParse(providerMetadata);
+  if (parsed.success) return parsed.data.openrouter.usage.cost;
+  if (await isHostedServerAuthMode()) throw parsed.error;
+  return 0;
 }
 
 export type ChatAgentConfiguration =
@@ -201,16 +208,9 @@ export function getChatAgentSetupStatus(
   }
 }
 
-/**
- * SAM's model: the provider named by AI_PROVIDER (fork), otherwise upstream's
- * OpenRouter path (own key or Every App gateway).
- */
-export function getChatAgentModelSync(
-  env: object,
-  reasoningEffort: ReasoningEffort = "max",
-): LanguageModelV3 {
+function getOwnResearchModel(env: object): LanguageModelV3 {
   if (!getEnvValueSync(env, "AI_PROVIDER")) {
-    return buildSamChatModel(env, reasoningEffort);
+    throw new Error("AI_PROVIDER is required for a custom research model.");
   }
   const configuration = resolveChatAgentConfiguration(readChatAgentEnv(env));
   if (configuration.provider === "openrouter") {
@@ -255,7 +255,7 @@ function isFetcher(value: unknown): value is { fetch: typeof fetch } {
 /**
  * The Anthropic model, with @ai-sdk/anthropic imported on the first call: the
  * lean-worker-bundle build keeps that package out of the eager startup graph
- * (vite-plugin-lean-worker-bundle.ts), and getModel() is sync.
+ * (vite-plugin-lean-worker-bundle.ts).
  */
 function lazyAnthropicModel(apiKey: string, modelId: string): LanguageModelV3 {
   let model: Promise<LanguageModelV3> | undefined;
@@ -275,7 +275,7 @@ function lazyAnthropicModel(apiKey: string, modelId: string): LanguageModelV3 {
 
 /**
  * A one-off server-side model call (website research, prompt research and
- * suggestions): the same provider SAM uses, plus how to read each step's USD
+ * suggestions): the configured provider, plus how to read each step's USD
  * cost. AI_PROVIDER is refused on hosted OpenSEO, so nothing it runs is billed.
  */
 export type ServerChatAgent = {
@@ -284,21 +284,17 @@ export type ServerChatAgent = {
 };
 
 export async function requireServerChatAgent(
-  reasoningEffort: ReasoningEffort,
+  reasoningEffort: "high" | "low",
 ): Promise<ServerChatAgent> {
   const env = (await getWorkersEnv()) ?? {};
   if (getEnvValueSync(env, "AI_PROVIDER")) {
     return {
-      model: getChatAgentModelSync(env, reasoningEffort),
+      model: getOwnResearchModel(env),
       stepCostUsd: () => 0,
     };
   }
   return {
-    model: buildChatAgentModel(
-      await requireOpenRouterAccess(),
-      getEnvValueSync(env, "OPENROUTER_MODEL"),
-      reasoningEffort,
-    ),
+    model: await getResearchModel(reasoningEffort),
     stepCostUsd: requireOpenRouterCostUsd,
   };
 }
@@ -312,54 +308,4 @@ function getRequiredConfigurationValue(
     throw new Error(`Missing required environment variable: ${name}`);
   }
   return value;
-}
-
-/** For server code: the access, or the error a missing key always threw. */
-async function requireOpenRouterAccess(): Promise<OpenRouterAccess> {
-  const access = getOpenRouterAccess((await getWorkersEnv()) ?? {});
-  if (!access) {
-    throw new Error(
-      "Missing required environment variable: OPENROUTER_API_KEY",
-    );
-  }
-  return access;
-}
-
-// OpenRouter model slug used for the Sam in-app chat agent. Override with
-// OPENROUTER_MODEL to swap models without a code change.
-const DEFAULT_CHAT_AGENT_MODEL = "openai/gpt-5.6-luna";
-
-/**
- * Returns the AI SDK LanguageModel for the chat agent. `usage: { include: true }`
- * turns on OpenRouter usage accounting so each response carries its real USD
- * cost (providerMetadata.openrouter.usage.cost) — which we meter against the
- * shared usage-credit pool.
- *
- * Default model: GPT-5.6 Luna at `reasoning.effort: "max"` — "max" is valid at
- * the OpenRouter API for GPT-5.x but missing from the SDK's effort union, so
- * the reasoning config rides in `extraBody`. Reasoning tokens stream on the
- * separate reasoning channel and are billed as output tokens, which the usage
- * accounting above captures.
- *
- * Sync on purpose: Think's `getModel()` hook is sync and runs on every turn,
- * so the Sam agent reads its access/model from its DO env and builds here.
- */
-export function buildChatAgentModel(
-  access: OpenRouterAccess,
-  modelId?: string,
-  reasoningEffort: ReasoningEffort = "max",
-): LanguageModelV3 {
-  const model = modelId ?? DEFAULT_CHAT_AGENT_MODEL;
-  const openrouter =
-    "apiKey" in access
-      ? createOpenRouter({ apiKey: access.apiKey, baseURL: access.baseURL })
-      : createOpenRouter({
-          apiKey: "gateway-managed",
-          baseURL: GATEWAY_BASE_URL,
-          fetch: access.gatewayFetch,
-        });
-  return openrouter(model, {
-    usage: { include: true },
-    extraBody: { reasoning: { effort: reasoningEffort } },
-  });
 }
