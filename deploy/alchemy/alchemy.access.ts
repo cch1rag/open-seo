@@ -61,8 +61,8 @@ export const emailAccessGate = (options: {
   policyName: string;
   applicationName: string;
   domain: string;
-  /** A second hostname (a self-host's CUSTOM_DOMAIN) the same app protects. */
-  extraDomain?: string;
+  /** Additional hostnames protected by the same Access application. */
+  extraDomains?: string[];
   emails: string[];
   /** Turn on Access Managed OAuth so MCP clients can sign in. */
   managedOAuth?: boolean;
@@ -79,10 +79,13 @@ export const emailAccessGate = (options: {
       domain: options.domain,
       // One application (one `aud`) covers both hostnames. `domain` stays the
       // workers.dev hostname so an existing application updates in place.
-      destinations: options.extraDomain
+      destinations: options.extraDomains?.length
         ? [
             { type: "public", uri: options.domain },
-            { type: "public", uri: options.extraDomain },
+            ...options.extraDomains.map((uri) => ({
+              type: "public" as const,
+              uri,
+            })),
           ]
         : undefined,
       policies: [allow.policyId],

@@ -219,7 +219,7 @@ const resolveSelfHostAccess = (
     let teamDomain = yield* optionalVar("TEAM_DOMAIN");
     let policyAud: Alchemy.Input<string> = yield* optionalVar("POLICY_AUD");
     if (!provision || (teamDomain && policyAud)) {
-      return { teamDomain, policyAud };
+      return { teamDomain, policyAud, shortHostname: undefined };
     }
     const { accountId } = yield* yield* Cloudflare.CloudflareEnvironment;
 
@@ -230,6 +230,11 @@ const resolveSelfHostAccess = (
       workersSubdomain,
       accessScopeHint,
     );
+
+    const shortHostname =
+      stage === "selfhost" && subdomain === "c1cc.workers.dev" && !policyAud
+        ? `seo.${subdomain}`
+        : undefined;
 
     if (!teamDomain) {
       const organization = yield* ZeroTrust.listOrganizationsForAccount({
@@ -284,14 +289,16 @@ const resolveSelfHostAccess = (
         policyName: `open-seo ${stage} self-host users`,
         applicationName: `open-seo ${stage}`,
         domain: `${workerName(stage)}.${subdomain}`,
-        extraDomain: customDomain || undefined,
+        extraDomains: [customDomain, shortHostname].filter(
+          (domain): domain is string => Boolean(domain),
+        ),
         emails: allowedEmails,
         managedOAuth: true,
       });
       policyAud = application.aud;
     }
 
-    return { teamDomain, policyAud };
+    return { teamDomain, policyAud, shortHostname };
   });
 
 // Paid-plan Worker limits. A workflow run shares one subrequest budget across
@@ -758,6 +765,16 @@ export default Alchemy.Stack(
       (binding) => app.bind("ai-vpc-service", binding),
     );
 
-    return { url: app.url.as<string>() };
+    if (access.shortHostname) {
+      yield* Cloudflare.Worker("selfhost-short-url", {
+        name: "seo",
+        main: "./deploy/alchemy/selfhost-alias.ts",
+        url: true,
+        compatibility: { date: wrangler.compatibility_date },
+        env: { OPEN_SEO: app },
+      });
+    }
+
+    return { url: app.url.as<string>(), shortHostname: access.shortHostname };
   }),
 );
