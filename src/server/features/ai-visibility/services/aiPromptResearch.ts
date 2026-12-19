@@ -11,11 +11,8 @@ import { assertPaidAiSearchPlan } from "@/server/features/ai-search/services/acc
 import { ProjectContextRepository } from "@/server/features/project-context/repositories/ProjectContextRepository";
 import { ProjectRepository } from "@/server/features/projects/repositories/ProjectRepository";
 import { AppError } from "@/server/lib/errors";
-import {
-  CHATGPT_LANGUAGE_CODE,
-  CHATGPT_LOCATION_CODE,
-  createDataforseoClient,
-} from "@/server/lib/dataforseo";
+import { createDataforseoClient } from "@/server/lib/dataforseo";
+import { CHATGPT_MARKET } from "@/server/lib/dataforseo/shared";
 import {
   requireServerChatAgent,
   type ServerChatAgent,
@@ -38,7 +35,6 @@ import { getTracker } from "./aiVisibilityState";
 
 /** The provider refreshes prompt data monthly; one paid call per day is enough. */
 const RESEARCH_TTL_SECONDS = 24 * 60 * 60;
-const RESEARCH_LIMIT = 100;
 // Enough of the answer to show which meaning of the keyword it is about.
 const RELEVANCE_ANSWER_CHARS = 300;
 
@@ -129,16 +125,7 @@ export async function researchAiPrompts(
     "You need usage credits to research prompts.",
     async () => {
       const chatAgent = await requireServerChatAgent("low");
-      // DataForSEO has ChatGPT prompt data only in US English.
-      const found = await loadPrompts(
-        {
-          topic: keyword,
-          platform: "chat_gpt",
-          locationCode: CHATGPT_LOCATION_CODE,
-          languageCode: CHATGPT_LANGUAGE_CODE,
-        },
-        customer,
-      );
+      const found = await loadPrompts(keyword, customer);
       const matched = await relevantQuestions(
         {
           projectId: input.projectId,
@@ -182,17 +169,13 @@ export async function researchAiPrompts(
 }
 
 async function loadPrompts(
-  request: {
-    topic: string;
-    platform: "chat_gpt";
-    locationCode: number;
-    languageCode: string;
-  },
+  keyword: string,
   customer: BillingCustomerContext,
 ): Promise<CachedResearch> {
   const cacheKey = await buildCacheKey("ai-visibility:prompt-research", {
     organizationId: customer.organizationId,
-    ...request,
+    topic: keyword,
+    ...CHATGPT_MARKET,
   });
   const cached = cachedResearchSchema.safeParse(await getCached(cacheKey));
   if (cached.success) return cached.data;
@@ -201,17 +184,8 @@ async function loadPrompts(
   // Answers often use the category words when the question doesn't. Short
   // keywords match as a phrase; longer ones rarely appear verbatim.
   const data = await client.aiSearch.mentionsSearch({
-    target: {
-      keyword: request.topic,
-      search_scope: ["question", "answer"],
-      match_type:
-        words(request.topic).length <= 3 ? "partial_match" : "word_match",
-    },
-    platform: request.platform,
-    locationCode: request.locationCode,
-    languageCode: request.languageCode,
-    limit: RESEARCH_LIMIT,
-    orderBy: ["ai_search_volume,desc"],
+    keyword,
+    matchType: words(keyword).length <= 3 ? "partial_match" : "word_match",
   });
   const prompts = data.flatMap((item): CachedPrompt[] =>
     item.question?.trim()

@@ -34,10 +34,6 @@ vi.mock("ai", async (importOriginal) => ({
 }));
 vi.mock("@/server/lib/scrape", () => ({ readSite }));
 vi.mock("@/server/lib/dataforseo/serp", () => ({ fetchLiveSerp: search }));
-vi.mock("@/server/lib/runtime-env", () => ({
-  getRequiredEnvValue: vi.fn(),
-  getOptionalEnvValue: vi.fn(),
-}));
 vi.mock("@/server/lib/openrouter", () => ({
   requireServerChatAgent: vi.fn(async () => ({
     model: undefined,

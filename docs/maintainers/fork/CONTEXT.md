@@ -14,10 +14,10 @@ _Last updated: 2026-12-15_
 
 ## Deployments
 
-| Target                      | How it is deployed                                                                              | Running                                                                                    |
-| --------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Cloudflare self-host        | `pnpm deploy:selfhost --yes` from the main checkout (`.env.selfhost`, Alchemy stage `selfhost`) | `33a73dcf` (v0.1.35, from the merge branch), behind Cloudflare Access, Workers Free limits |
-| Local Docker (legacy image) | `docker compose up -d --build` from the main checkout (`.env`)                                  | Built at `dc298cbb`; container stopped                                                     |
+| Target                      | How it is deployed                                                                              | Running                                                                                                      |
+| --------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Cloudflare self-host        | `pnpm deploy:selfhost --yes` from the main checkout (`.env.selfhost`, Alchemy stage `selfhost`) | [seo.c1cc.workers.dev](https://seo.c1cc.workers.dev), v0.1.36, behind Cloudflare Access, Workers Free limits |
+| Local Docker (legacy image) | `docker compose up -d --build` from the main checkout (`.env`)                                  | Built at `dc298cbb`; container stopped                                                                       |
 
 Merging to `main` deploys nothing: `deploy-production.yml` is manual and
 upstream's, and the Docker publish job only runs on `every-app/open-seo`.

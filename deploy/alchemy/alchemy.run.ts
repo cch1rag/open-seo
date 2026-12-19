@@ -20,8 +20,7 @@ import * as forkAi from "./forkAiEnv.ts";
 
 // Preview hostnames are `open-seo-<stage>.<WORKERS_SUBDOMAIN>` — the naming
 // lives in alchemy.access.ts, shared with the Access wildcard the security
-// boundary depends on. The shell copy in .github/workflows/pr-preview.yml
-// must be kept in sync by hand.
+// boundary depends on.
 
 // Alchemy v2 stack for SaaS deployments — previews, prod, and Cloudflare
 // self-hosting. Stage semantics, security model, and credentials are
@@ -219,8 +218,8 @@ const resolveSelfHostAccess = (
   Effect.gen(function* () {
     let teamDomain = yield* optionalVar("TEAM_DOMAIN");
     let policyAud: Alchemy.Input<string> = yield* optionalVar("POLICY_AUD");
-    if (!provision || (teamDomain && policyAud)) {
-      return { teamDomain, policyAud };
+    if (!provision || (stage !== "selfhost" && teamDomain && policyAud)) {
+      return { teamDomain, policyAud, shortHostname: undefined };
     }
     const { accountId } = yield* yield* Cloudflare.CloudflareEnvironment;
 
@@ -231,6 +230,30 @@ const resolveSelfHostAccess = (
       workersSubdomain,
       accessScopeHint,
     );
+
+    const shortHostname =
+      stage === "selfhost" && subdomain === "c1cc.workers.dev"
+        ? `seo.${subdomain}`
+        : undefined;
+
+    if (shortHostname && customDomain) {
+      return yield* Effect.die(
+        new Error(
+          "Unset CUSTOM_DOMAIN before deploying the seo.c1cc.workers.dev-only self-host.",
+        ),
+      );
+    }
+
+    if (teamDomain && policyAud) {
+      if (shortHostname) {
+        return yield* Effect.die(
+          new Error(
+            "The seo.c1cc.workers.dev cutover requires the existing managed Access application. Unset TEAM_DOMAIN and POLICY_AUD and configure ACCESS_ALLOWED_EMAILS before deploying.",
+          ),
+        );
+      }
+      return { teamDomain, policyAud, shortHostname };
+    }
 
     if (!teamDomain) {
       const organization = yield* ZeroTrust.listOrganizationsForAccount({
@@ -284,15 +307,15 @@ const resolveSelfHostAccess = (
         applicationId: "SelfHostAccess",
         policyName: `open-seo ${stage} self-host users`,
         applicationName: `open-seo ${stage}`,
-        domain: `${workerName(stage)}.${subdomain}`,
-        extraDomain: customDomain || undefined,
+        domain: shortHostname ?? `${workerName(stage)}.${subdomain}`,
+        extraDomains: customDomain ? [customDomain] : [],
         emails: allowedEmails,
         managedOAuth: true,
       });
       policyAud = application.aud;
     }
 
-    return { teamDomain, policyAud };
+    return { teamDomain, policyAud, shortHostname };
   });
 
 // Paid-plan Worker limits. A workflow run shares one subrequest budget across
@@ -371,6 +394,8 @@ const dataEnv = {
   // below, which also replaces an unset BETTER_AUTH_SECRET in password mode.
   DATAFORSEO_API_KEY: optionalSecret("DATAFORSEO_API_KEY"),
   TREG_API_TOKEN: optionalSecret("TREG_API_TOKEN"),
+  CLORO_API_KEY: optionalSecret("CLORO_API_KEY"),
+  SERP_PROVIDER: optionalVar("SERP_PROVIDER"),
   BYPASS_EMAIL_VERIFICATION: optionalVar("BYPASS_EMAIL_VERIFICATION"),
   BETTER_AUTH_SECRET: optionalSecret("BETTER_AUTH_SECRET"),
   CRAWLER_ACCESS_SECRET: optionalSecret("CRAWLER_ACCESS_SECRET"),
@@ -414,6 +439,7 @@ const dataEnv = {
   POSTHOG_PUBLIC_KEY: optionalVar("POSTHOG_PUBLIC_KEY"),
   POSTHOG_HOST: optionalVar("POSTHOG_HOST"),
   POSTHOG_PROJECT_ID: optionalVar("POSTHOG_PROJECT_ID"),
+  POSTHOG_API_HOST: optionalVar("POSTHOG_API_HOST"),
   POSTHOG_ACCOUNT_DELETION_API_KEY: optionalSecret(
     "POSTHOG_ACCOUNT_DELETION_API_KEY",
   ),
@@ -482,8 +508,7 @@ export default Alchemy.Stack(
     const customDomain = yield* readCustomDomain(prod);
 
     // Auth needs an absolute BETTER_AUTH_URL. Prod sets it explicitly;
-    // previews always derive it from the deterministic worker name — a wrong
-    // WORKERS_SUBDOMAIN surfaces in CI's post-deploy Access verify step.
+    // previews derive it from the worker name and WORKERS_SUBDOMAIN.
     let authUrl: string;
     if (prod) {
       authUrl = yield* optionalVar("BETTER_AUTH_URL");
@@ -611,6 +636,7 @@ export default Alchemy.Stack(
 
     const app = yield* Cloudflare.Worker("open-seo", {
       name: workerName(stage),
+      url: !access.shortHostname,
       // Prod serves the real domains; the zone is inferred from the hostname.
       domain: prod
         ? ["app.openseo.so", "www.app.openseo.so"]
@@ -651,7 +677,9 @@ export default Alchemy.Stack(
         ...dataEnv,
         AUTH_MODE: authMode,
         DATABASE_PROVIDER: databaseProvider || "d1",
-        BETTER_AUTH_URL: authUrl,
+        BETTER_AUTH_URL: access.shortHostname
+          ? `https://${access.shortHostname}`
+          : authUrl,
         BETTER_AUTH_SECRET: betterAuthSecret,
         ...(authMode === "password" && Redacted.value(operatorSecret)
           ? { OPENSEO_OPERATOR_SECRET: operatorSecret }
@@ -708,10 +736,8 @@ export default Alchemy.Stack(
           simple: { limit: 60, period: 60 },
         }),
 
-        // Durable Objects (the chat agents; the audit scratchpad lives
-        // privately in the open-seo-audit worker). Alchemy backs new DO
-        // classes with SQLite storage; wrangler.jsonc's `migrations` only
-        // apply to the wrangler/workerd surfaces.
+        // Preserve the legacy transcript binding for erasure. The audit
+        // scratchpad lives privately in the open-seo-audit worker.
         ...Object.fromEntries(
           wrangler.durable_objects.bindings.map((binding) => [
             binding.name,
@@ -758,6 +784,17 @@ export default Alchemy.Stack(
       yield* optionalVar(forkAi.AI_VPC_SERVICE_ID),
       (binding) => app.bind("ai-vpc-service", binding),
     );
+
+    if (access.shortHostname) {
+      yield* Cloudflare.Worker("selfhost-short-url", {
+        name: "seo",
+        main: "./deploy/alchemy/selfhost-alias.ts",
+        url: true,
+        compatibility: { date: wrangler.compatibility_date },
+        env: { OPEN_SEO: app },
+      });
+      return { url: `https://${access.shortHostname}` };
+    }
 
     return { url: app.url.as<string>() };
   }),

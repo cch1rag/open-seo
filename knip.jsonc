@@ -3,6 +3,7 @@
     // Alchemy deploy stack (run by the alchemy CLI, not imported by the app)
     "deploy/alchemy/alchemy.run.ts",
     "deploy/alchemy/alchemy.preview-access.run.ts",
+    "deploy/alchemy/selfhost-alias.ts",
     // Docker self-hosting entry (wrangler.standalone.json)
     "src/standalone-server.ts",
     // Separately bundled MCP App, served as an inline HTML resource.
@@ -22,8 +23,6 @@
     "src/db/pg/schema.ts",
     // Standalone CLI/dev scripts, invoked via package.json scripts
     "scripts/**",
-    // shadcn components are copied in whole; pages use only some exports
-    "src/client/components/ui/**",
   ],
   // tests/badseo/ is the standalone broken-SEO fixture worker (own deps/config),
   // like web/ it isn't part of the app's module graph.

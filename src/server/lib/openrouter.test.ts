@@ -1,17 +1,24 @@
 import { generateText } from "ai";
 import { describe, expect, it, vi } from "vitest";
 import {
-  getChatAgentModelSync,
+  requireOpenRouterCostUsd,
   getChatAgentSetupStatus,
   requireServerChatAgent,
   resolveChatAgentConfiguration,
 } from "./openrouter";
 
-const workersEnv = vi.hoisted(() => ({ value: {} as Record<string, string> }));
+const workersEnv = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 vi.mock("@/server/lib/runtime-env", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   getWorkersEnv: async () => workersEnv.value,
+  getOptionalEnvValue: async (name: string) => workersEnv.value[name],
+  isHostedServerAuthMode: async () => workersEnv.value.AUTH_MODE === "hosted",
 }));
+
+async function modelFor(env: Record<string, unknown>) {
+  workersEnv.value = env;
+  return (await requireServerChatAgent("low")).model;
+}
 
 const completion = () =>
   Response.json({
@@ -24,8 +31,8 @@ const completion = () =>
   });
 
 describe("resolveChatAgentConfiguration", () => {
-  it("builds a compatible model for the SAM Durable Object", () => {
-    const model = getChatAgentModelSync({
+  it("builds a compatible model for a self-hosted deployment", async () => {
+    const model = await modelFor({
       AUTH_MODE: "local_noauth",
       AI_PROVIDER: "openai-compatible",
       AI_API_KEY: "provider-key",
@@ -165,7 +172,7 @@ describe("resolveChatAgentConfiguration", () => {
       }),
     );
     const result = await generateText({
-      model: getChatAgentModelSync({
+      model: await modelFor({
         AI_PROVIDER: "anthropic",
         ANTHROPIC_API_KEY: "anthropic-key",
       }),
@@ -181,7 +188,7 @@ describe("resolveChatAgentConfiguration", () => {
     const vpcFetch = vi.fn(async () => completion());
     const globalFetch = vi.spyOn(globalThis, "fetch");
     const result = await generateText({
-      model: getChatAgentModelSync({
+      model: await modelFor({
         AI_PROVIDER: "openai-compatible",
         AI_API_KEY: "provider-key",
         AI_BASE_URL: "http://omniroute/v1",
@@ -198,9 +205,9 @@ describe("resolveChatAgentConfiguration", () => {
     expect(globalFetch).not.toHaveBeenCalled();
   });
 
-  it("builds each own provider's model", () => {
+  it("builds each own provider's model", async () => {
     expect(
-      getChatAgentModelSync({
+      await modelFor({
         AI_PROVIDER: "anthropic",
         ANTHROPIC_API_KEY: "anthropic-key",
       }),
@@ -209,7 +216,7 @@ describe("resolveChatAgentConfiguration", () => {
       modelId: "claude-opus-5-5",
     });
     expect(
-      getChatAgentModelSync({
+      await modelFor({
         AI_PROVIDER: "openai",
         OPENAI_API_KEY: "openai-key",
         OPENAI_MODEL: "model-name",
@@ -299,11 +306,18 @@ describe("requireServerChatAgent", () => {
     expect(agent.stepCostUsd({})).toBe(0);
   });
 
-  it("keeps OpenRouter's strict cost reading without AI_PROVIDER", async () => {
+  it("reads OpenRouter cost without AI_PROVIDER", async () => {
     const agent = await agentFor({ OPENROUTER_API_KEY: "router-key" });
     expect(agent.model.provider).toContain("openrouter");
     await expect(
       agent.stepCostUsd({ openrouter: { usage: { cost: 0.5 } } }),
     ).resolves.toBe(0.5);
   });
+});
+
+it("refuses a missing OpenRouter cost on hosted deployments", async () => {
+  workersEnv.value = { AUTH_MODE: "local_noauth" };
+  await expect(requireOpenRouterCostUsd({})).resolves.toBe(0);
+  workersEnv.value = { AUTH_MODE: "hosted" };
+  await expect(requireOpenRouterCostUsd({})).rejects.toThrow();
 });
