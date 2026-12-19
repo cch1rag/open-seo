@@ -236,8 +236,24 @@ const resolveSelfHostAccess = (
         ? `seo.${subdomain}`
         : undefined;
 
-    if (teamDomain && policyAud)
+    if (shortHostname && customDomain) {
+      return yield* Effect.die(
+        new Error(
+          "Unset CUSTOM_DOMAIN before deploying the seo.c1cc.workers.dev-only self-host.",
+        ),
+      );
+    }
+
+    if (teamDomain && policyAud) {
+      if (shortHostname) {
+        return yield* Effect.die(
+          new Error(
+            "The seo.c1cc.workers.dev cutover requires the existing managed Access application. Unset TEAM_DOMAIN and POLICY_AUD and configure ACCESS_ALLOWED_EMAILS before deploying.",
+          ),
+        );
+      }
       return { teamDomain, policyAud, shortHostname };
+    }
 
     if (!teamDomain) {
       const organization = yield* ZeroTrust.listOrganizationsForAccount({

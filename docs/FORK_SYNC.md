@@ -41,6 +41,10 @@ requireOpenRouterAccess(), …)` and `requireOpenRouterCostUsd` directly; any ne
 
 ## Standing conflict resolutions
 
+Since v0.1.36, upstream has retired Sam. The Sam-specific resolutions below
+apply only to older release branches. Preserve the fork's AI provider support
+for website research, prompt research, and prompt suggestions in current merges.
+
 These files conflict on most syncs. The decisions below are settled — apply
 them instead of re-deriving.
 
@@ -125,7 +129,7 @@ That single line proves customization 1 survived the merge. If it reads
 ## After the merge lands
 
 1. Update the Cloudflare self-host from the main checkout:
-   `git pull --ff-only && pnpm install && pnpm deploy:selfhost --yes`. Merging
+   `bash scripts/update-selfhost.sh`. Merging
    to `main` deploys nothing in this fork.
 2. Add a ledger entry and refresh the context board in
    `docs/maintainers/fork/`.
