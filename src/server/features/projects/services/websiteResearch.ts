@@ -11,14 +11,13 @@ import {
   billResearchSpend,
   type ResearchSpend,
 } from "@/server/billing/researchSpend";
-import { fetchCloroLiveSerp } from "@/server/lib/cloro/serp";
-// oxlint-disable-next-line openseo/billing-imports -- billResearchSpend settles all searches together in finally
-import { fetchLiveSerp } from "@/server/lib/dataforseo/serp";
-import { DataforseoChargedTaskError } from "@/server/lib/dataforseo/envelope";
-import { chooseSerpProvider } from "@/server/lib/serp-provider";
+import { researchSerp } from "@/server/lib/organic-serps";
 import { normalizeBacklinksTarget } from "@/server/lib/dataforseoBacklinksTarget";
 import { AppError } from "@/server/lib/errors";
-import { requireServerChatAgent } from "@/server/lib/openrouter";
+import {
+  getResearchModel,
+  requireOpenRouterCostUsd,
+} from "@/server/lib/openrouter";
 import { readSite } from "@/server/lib/scrape";
 import {
   CONTEXT_USD_PER_CREDIT,
@@ -42,7 +41,6 @@ import { ownBrandName } from "@/shared/ai-visibility";
 import { ProjectContextRepository } from "@/server/features/project-context/repositories/ProjectContextRepository";
 import { AiVisibilityRepository } from "@/server/features/ai-visibility/repositories/AiVisibilityRepository";
 
-const SEARCH_RETRIES = 3;
 const OUTPUT_RETRIES = 2;
 
 // Research can finish without competitors during a search outage.
@@ -189,7 +187,6 @@ export async function researchWebsite(
       : null;
     if (site && site.pages.length === 0)
       throw new AppError("VALIDATION_ERROR", WEBSITE_UNREADABLE_MESSAGE);
-    const chatAgent = await requireServerChatAgent("high");
     const result = await retryInvalidOutput(async (abortSignal) => {
       // Each attempt is a new conversation: fresh tool budgets and evidence.
       let searched = false;
@@ -198,8 +195,11 @@ export async function researchWebsite(
       searchOutage = false;
       sources.clear();
       return generateText({
-        model: chatAgent.model,
-        output: Output.object({ schema: outputSchema }),
+        // Topics take judgment about what this business actually sells.
+        model: await getResearchModel("high"),
+        output: Output.object({
+          schema: outputSchema,
+        }),
         stopWhen: stepCountIs(7),
         // Reasoning counts toward the cap.
         maxOutputTokens: 16_000,
@@ -255,50 +255,21 @@ export async function researchWebsite(
                   searched = true;
                   const results = await Promise.allSettled(
                     queries.map(async (keyword) => {
-                      const provider = await chooseSerpProvider(market);
-                      const search =
-                        provider === "cloro"
-                          ? fetchCloroLiveSerp
-                          : fetchLiveSerp;
-                      const recordSpend = (costUsd: number) => {
-                        if (costUsd > 0)
-                          spend.push({
-                            provider,
-                            creditFeature: "keyword_research",
-                            operation: "project_website_research",
-                            costUsd,
-                          });
-                      };
-                      let response;
-                      for (let attempt = 0; ; attempt++) {
-                        try {
-                          response = await search({
-                            keyword,
-                            ...market,
-                            depth: 10,
-                          });
-                          recordSpend(response.billing.costUsd);
-                          break;
-                        } catch (error) {
-                          if (error instanceof DataforseoChargedTaskError)
-                            recordSpend(error.billing.costUsd);
-                          // Retry transient DataForSEO outages. Replaying a Cloro
-                          // monitor POST could charge for the same search twice.
-                          if (
-                            provider === "cloro" ||
-                            attempt === SEARCH_RETRIES ||
-                            !isSearchOutage(error) ||
-                            error.name === "DataForSEOTimeoutError"
-                          )
-                            throw error;
-                        }
-                        await new Promise((resolve) =>
-                          setTimeout(resolve, 1000 * 2 ** attempt),
-                        );
-                      }
+                      const items = await researchSerp(
+                        { keyword, ...market, depth: 10 },
+                        (provider, costUsd) => {
+                          if (costUsd > 0)
+                            spend.push({
+                              provider,
+                              creditFeature: "keyword_research",
+                              operation: "project_website_research",
+                              costUsd,
+                            });
+                        },
+                      );
                       return {
                         keyword,
-                        items: response.data
+                        items: items
                           .filter((item) => item.type === "organic")
                           .map((item) => ({
                             title: item.title,
@@ -366,7 +337,7 @@ export async function researchWebsite(
           spend.push({
             provider: "openrouter",
             creditFeature: "agent",
-            costUsd: await chatAgent.stepCostUsd(step.providerMetadata),
+            costUsd: await requireOpenRouterCostUsd(step.providerMetadata),
             operation: "project_website_research",
           });
         },

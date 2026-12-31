@@ -34,7 +34,7 @@ const EAGER_DENYLIST: Array<{
     // so the standalone single-module build has to include them.
     pattern: /node_modules\/@ai-sdk\/(openai|anthropic)\//,
     expected:
-      "lazy-loaded on first use in src/server/lib/openrouter.ts (the fork's " +
+      "lazy-loaded on first use in src/server/lib/ownAiProvider.ts (the fork's " +
       "own AI provider)",
   },
   {

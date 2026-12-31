@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import { Redacted } from "effect";
 import { unstable_readConfig } from "wrangler";
 import { z } from "zod";
+import { CLORO_SCHEDULED_CONCURRENCY } from "../../src/server/lib/cloro/queueLimits.ts";
 import {
   emailAccessGate,
   HOSTED_PROD_STAGE,
@@ -395,7 +396,9 @@ const dataEnv = {
   DATAFORSEO_API_KEY: optionalSecret("DATAFORSEO_API_KEY"),
   TREG_API_TOKEN: optionalSecret("TREG_API_TOKEN"),
   CLORO_API_KEY: optionalSecret("CLORO_API_KEY"),
+  MOZ_API_TOKEN: optionalSecret("MOZ_API_TOKEN"),
   SERP_PROVIDER: optionalVar("SERP_PROVIDER"),
+  AI_VISIBILITY_PROVIDER: optionalVar("AI_VISIBILITY_PROVIDER"),
   BYPASS_EMAIL_VERIFICATION: optionalVar("BYPASS_EMAIL_VERIFICATION"),
   BETTER_AUTH_SECRET: optionalSecret("BETTER_AUTH_SECRET"),
   CRAWLER_ACCESS_SECRET: optionalSecret("CRAWLER_ACCESS_SECRET"),
@@ -410,6 +413,7 @@ const dataEnv = {
   OPENROUTER_BASE_URL: optionalVar("OPENROUTER_BASE_URL"),
   OPENROUTER_MODEL: optionalVar("OPENROUTER_MODEL"),
   ...forkAi.forkAiEnv(optionalVar, optionalSecret),
+  AGENT_MODEL: optionalVar("AGENT_MODEL"),
   CONTEXT_API_KEY: optionalSecret("CONTEXT_API_KEY"),
   AUTUMN_SECRET_KEY: optionalSecret("AUTUMN_SECRET_KEY"),
   AUTUMN_WEBHOOK_SECRET: optionalSecret("AUTUMN_WEBHOOK_SECRET"),
@@ -473,6 +477,31 @@ const requireDataForSeoCredentials = (prod: boolean) =>
         ),
       );
     }
+  });
+
+// Fork: the self-host's short address. Kept out of the stack generator, which
+// sits at its complexity cap.
+const publicAuthUrl = (shortHostname: string | undefined, authUrl: string) =>
+  shortHostname ? `https://${shortHostname}` : authUrl;
+
+const publicAppUrl = (
+  shortHostname: string | undefined,
+  app: Cloudflare.Worker,
+) => (shortHostname ? `https://${shortHostname}` : app.url.as<string>());
+
+const shortUrlWorker = (
+  shortHostname: string | undefined,
+  app: Cloudflare.Worker,
+) =>
+  Effect.gen(function* () {
+    if (!shortHostname) return;
+    yield* Cloudflare.Worker("selfhost-short-url", {
+      name: "seo",
+      main: "./deploy/alchemy/selfhost-alias.ts",
+      url: true,
+      compatibility: { date: wrangler.compatibility_date },
+      env: { OPEN_SEO: app },
+    });
   });
 
 export default Alchemy.Stack(
@@ -634,6 +663,13 @@ export default Alchemy.Stack(
       yield* auditWorker.bind("hyperdrive", hyperdriveBinding(hyperdriveId));
     }
 
+    const queues: { SCHEDULED_CLORO?: Cloudflare.Queues.Queue } = prod
+      ? {
+          SCHEDULED_CLORO: yield* Cloudflare.Queues.Queue("scheduled-cloro", {
+            name: "open-seo-scheduled-cloro",
+          }).pipe(Alchemy.RemovalPolicy.retain(prod)),
+        }
+      : {};
     const app = yield* Cloudflare.Worker("open-seo", {
       name: workerName(stage),
       url: !access.shortHostname,
@@ -674,12 +710,11 @@ export default Alchemy.Stack(
       crons: wrangler.triggers.crons,
       env: {
         ...resources,
+        ...queues,
         ...dataEnv,
         AUTH_MODE: authMode,
         DATABASE_PROVIDER: databaseProvider || "d1",
-        BETTER_AUTH_URL: access.shortHostname
-          ? `https://${access.shortHostname}`
-          : authUrl,
+        BETTER_AUTH_URL: publicAuthUrl(access.shortHostname, authUrl),
         BETTER_AUTH_SECRET: betterAuthSecret,
         ...(authMode === "password" && Redacted.value(operatorSecret)
           ? { OPENSEO_OPERATOR_SECRET: operatorSecret }
@@ -785,17 +820,23 @@ export default Alchemy.Stack(
       (binding) => app.bind("ai-vpc-service", binding),
     );
 
-    if (access.shortHostname) {
-      yield* Cloudflare.Worker("selfhost-short-url", {
-        name: "seo",
-        main: "./deploy/alchemy/selfhost-alias.ts",
-        url: true,
-        compatibility: { date: wrangler.compatibility_date },
-        env: { OPEN_SEO: app },
+    if (queues.SCHEDULED_CLORO) {
+      // One message occupies a consumer until its Cloro task is terminal.
+      // Manual and scheduled rank checks share this pool with scheduled AI.
+      yield* Cloudflare.Queues.Consumer("scheduled-cloro-consumer", {
+        queueId: queues.SCHEDULED_CLORO.queueId,
+        scriptName: app.workerName,
+        settings: {
+          batchSize: 1,
+          maxConcurrency: CLORO_SCHEDULED_CONCURRENCY,
+          maxRetries: 10,
+          retryDelay: 60,
+        },
       });
-      return { url: `https://${access.shortHostname}` };
     }
 
-    return { url: app.url.as<string>() };
+    yield* shortUrlWorker(access.shortHostname, app);
+
+    return { url: publicAppUrl(access.shortHostname, app) };
   }),
 );

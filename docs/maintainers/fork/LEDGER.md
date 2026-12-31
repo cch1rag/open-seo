@@ -4,6 +4,23 @@ New entries go at the top; past entries are not edited. One entry per sync,
 fix, deploy or cleanup. Link PRs and commits; keep secrets and `.env` values
 out.
 
+## 2026-12-31
+
+- **AI visibility and Prompt Explorer unblocked on `AI_PROVIDER`.** Since
+  v0.1.36 the setup screen asked for an OpenRouter key by itself, so any
+  project without a tracker stayed on "Add an OpenRouter API key" and Confirm
+  did nothing. Projects set up before that (Workflo) skipped the check. The
+  screen now asks `getAgentModel()`, which knows `AI_PROVIDER`.
+- **Upstream sync to v0.1.38 (`326d0561`)** from v0.1.36. Conflicts:
+  - Upstream moved to AI SDK 7: `@ai-sdk/anthropic` to 4.x,
+    `@ai-sdk/openai-compatible` to 3.x, fork models on specification v4.
+  - The fork's provider code moved to `ownAiProvider.ts`. `getAgentModel` and
+    `getResearchModel` use it, which replaces `requireServerChatAgent`; the
+    prompt and website research files are upstream's again. The new Agent chat
+    uses the provider too.
+  - `alchemy.run.ts`: union. Upstream's queue consumer sits before the fork's
+    short-address return.
+
 ## 2026-12-15
 
 - **Upstream sync to v0.1.35 (`e00d5d6a`)** from `95642186` (v0.1.33).
