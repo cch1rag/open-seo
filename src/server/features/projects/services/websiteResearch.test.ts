@@ -32,13 +32,13 @@ vi.mock("ai", async (importOriginal) => ({
   stepCountIs: vi.fn(),
   tool: (value: unknown) => value,
 }));
+vi.mock("@/server/lib/dataforseo", () => ({}));
+vi.mock("@/server/lib/cloro/metered", () => ({}));
 vi.mock("@/server/lib/scrape", () => ({ readSite }));
 vi.mock("@/server/lib/dataforseo/serp", () => ({ fetchLiveSerp: search }));
 vi.mock("@/server/lib/openrouter", () => ({
-  requireServerChatAgent: vi.fn(async () => ({
-    model: undefined,
-    stepCostUsd: vi.fn(),
-  })),
+  getResearchModel: vi.fn(),
+  requireOpenRouterCostUsd: vi.fn(),
 }));
 vi.mock("@/server/billing/researchSpend", () => ({
   billResearchSpend: vi.fn(),

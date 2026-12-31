@@ -4,6 +4,35 @@ New entries go at the top; past entries are not edited. One entry per sync,
 fix, deploy or cleanup. Link PRs and commits; keep secrets and `.env` values
 out.
 
+## 2026-12-31
+
+- **v0.1.38 deployed to the Cloudflare self-host** from `03c99b67`, second try.
+  App Worker version `4195b47e-578b-4559-99a2-361d710bd910`, 41 values. Roll
+  back to `ead73be6-40d9-46ae-b89e-ede31eb00632` (v0.1.36); migrations stay.
+  `OPENROUTER_API_KEY` and `OPENAI_SIWC_CLIENT_SECRET` are unset in the env
+  file but still listed on the Worker. MCP reads work on the new version. The
+  AI provider has not been called live.
+- **First v0.1.38 deploy stopped at the app Worker.** Workers Free allows 64
+  vars and secrets per Worker; the stack sent 67, because every unset optional
+  value was deployed as `""`. D1 migrations 0085 to 0095, the audit Worker and
+  the `seo` Worker had already gone out. `setDataEnv` in `alchemy.run.ts` now
+  leaves unset values out on every stage but prod; the app reads `""` and a
+  missing value the same way.
+- **AI visibility and Prompt Explorer unblocked on `AI_PROVIDER`.** Since
+  v0.1.36 the setup screen asked for an OpenRouter key by itself, so any
+  project without a tracker stayed on "Add an OpenRouter API key" and Confirm
+  did nothing. Projects set up before that (Workflo) skipped the check. The
+  screen now asks `getAgentModel()`, which knows `AI_PROVIDER`.
+- **Upstream sync to v0.1.38 (`326d0561`)** from v0.1.36. Conflicts:
+  - Upstream moved to AI SDK 7: `@ai-sdk/anthropic` to 4.x,
+    `@ai-sdk/openai-compatible` to 3.x, fork models on specification v4.
+  - The fork's provider code moved to `ownAiProvider.ts`. `getAgentModel` and
+    `getResearchModel` use it, which replaces `requireServerChatAgent`; the
+    prompt and website research files are upstream's again. The new Agent chat
+    uses the provider too.
+  - `alchemy.run.ts`: union. Upstream's queue consumer sits before the fork's
+    short-address return.
+
 ## 2026-12-15
 
 - **Upstream sync to v0.1.35 (`e00d5d6a`)** from `95642186` (v0.1.33).

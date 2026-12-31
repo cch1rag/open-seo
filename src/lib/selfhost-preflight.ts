@@ -1,5 +1,5 @@
 import { AUTH_MODES } from "@/lib/auth-mode";
-import { getChatAgentSetupStatus } from "@/server/lib/openrouter";
+import { getChatAgentSetupStatus } from "@/server/lib/ownAiProvider";
 import {
   looksLikeDataForSeoKey,
   MIN_BETTER_AUTH_SECRET_LENGTH,
