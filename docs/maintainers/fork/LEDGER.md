@@ -6,6 +6,12 @@ out.
 
 ## 2026-12-31
 
+- **First v0.1.38 deploy stopped at the app Worker.** Workers Free allows 64
+  vars and secrets per Worker; the stack sent 67, because every unset optional
+  value was deployed as `""`. D1 migrations 0085 to 0095, the audit Worker and
+  the `seo` Worker had already gone out. `setDataEnv` in `alchemy.run.ts` now
+  leaves unset values out on every stage but prod; the app reads `""` and a
+  missing value the same way.
 - **AI visibility and Prompt Explorer unblocked on `AI_PROVIDER`.** Since
   v0.1.36 the setup screen asked for an OpenRouter key by itself, so any
   project without a tracker stayed on "Add an OpenRouter API key" and Confirm

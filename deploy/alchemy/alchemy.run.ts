@@ -461,6 +461,21 @@ const dataEnv = {
   OPENSEO_TELEMETRY_DISABLED: optionalVar("OPENSEO_TELEMETRY_DISABLED"),
 };
 
+// Fork: Workers Free allows 64 vars and secrets per Worker, and an unset one
+// deployed as "" counts. The app reads "" and a missing value the same way
+// (getOptionalEnvValue), so every stage but prod leaves the unset ones out.
+const setDataEnv = (prod: boolean) =>
+  Effect.gen(function* () {
+    if (prod) return dataEnv;
+    const set: Partial<typeof dataEnv> = { ...dataEnv };
+    for (const [name, config] of Object.entries(dataEnv)) {
+      const value = yield* config;
+      const text = Redacted.isRedacted(value) ? Redacted.value(value) : value;
+      if (!text) Reflect.deleteProperty(set, name);
+    }
+    return set;
+  });
+
 const requireDataForSeoCredentials = (prod: boolean) =>
   Effect.gen(function* () {
     const dataforseoApiKey = Redacted.value(yield* dataEnv.DATAFORSEO_API_KEY);
@@ -711,7 +726,7 @@ export default Alchemy.Stack(
       env: {
         ...resources,
         ...queues,
-        ...dataEnv,
+        ...(yield* setDataEnv(prod)),
         AUTH_MODE: authMode,
         DATABASE_PROVIDER: databaseProvider || "d1",
         BETTER_AUTH_URL: publicAuthUrl(access.shortHostname, authUrl),
