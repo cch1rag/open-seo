@@ -6,6 +6,12 @@ out.
 
 ## 2026-12-31
 
+- **v0.1.38 deployed to the Cloudflare self-host** from `03c99b67`, second try.
+  App Worker version `4195b47e-578b-4559-99a2-361d710bd910`, 41 values. Roll
+  back to `ead73be6-40d9-46ae-b89e-ede31eb00632` (v0.1.36); migrations stay.
+  `OPENROUTER_API_KEY` and `OPENAI_SIWC_CLIENT_SECRET` are unset in the env
+  file but still listed on the Worker. MCP reads work on the new version. The
+  AI provider has not been called live.
 - **First v0.1.38 deploy stopped at the app Worker.** Workers Free allows 64
   vars and secrets per Worker; the stack sent 67, because every unset optional
   value was deployed as `""`. D1 migrations 0085 to 0095, the audit Worker and
